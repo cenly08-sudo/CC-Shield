@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CC Shield</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark">✦</span><div><strong>CC Shield</strong><small>Claude 安全盾</small></div></div>
+      <div class="state-pill"><span class="dot" id="stateDot"></span><span id="stateText">未检测</span></div>
+      <nav>
+        <button class="nav-item active" data-page="home">⌂ <span>首页</span></button>
+        <button class="nav-item" data-page="proxy">⇄ <span>代理设置</span></button>
+        <button class="nav-item" data-page="browser">◌ <span>保护浏览器</span></button>
+        <button class="nav-item" data-page="code">⌘ <span>Code</span></button>
+        <button class="nav-item" data-page="diagnostics">⌁ <span>检测与诊断</span></button>
+        <button class="nav-item" data-page="maintenance">⚙ <span>更新与维护</span></button>
+      </nav>
+      <div class="sidebar-foot"><span>仅本机运行</span><span>v0.1 MVP</span></div>
+    </aside>
+    <main class="content">
+      <header class="topbar"><div><p class="eyebrow">LOCAL SECURITY GATE</p><h1 id="pageTitle">首页</h1></div><div class="top-actions"><span id="lastChecked">尚未检测</span><button class="icon-button" id="refreshButton" title="刷新状态">↻</button></div></header>
+      <section id="homePage" class="page active-page">
+        <div class="hero-card">
+          <div class="hero-status"><span class="status-dot" id="heroDot"></span><div><h2 id="heroTitle">等待出口检查</h2><p id="heroSubtitle">通过检查后，才允许启动 Claude 或 Claude Code。</p></div></div>
+          <div class="hero-meta"><span id="proxyBadge">代理未确认</span><span id="claudeBadge">Claude 未启动</span></div>
+          <div class="actions"><button class="primary" id="checkButton">检查出口</button><button class="secondary" id="startClaudeButton">启动 Claude</button><button class="secondary" id="startCodeButton">启动 Claude Code</button><button class="danger" id="stopButton">停止托管进程</button></div>
+        </div>
+        <div class="grid stats-grid"><div class="stat-card"><span class="stat-value good" id="leakValue">—</span><span class="stat-label">泄露风险</span><span class="stat-note" id="leakNote">等待检查</span></div><div class="stat-card"><span class="stat-value" id="checkCount">0</span><span class="stat-label">出口检查</span><span class="stat-note">本地记录</span></div><div class="stat-card"><span class="stat-value good" id="successValue">—</span><span class="stat-label">当前状态</span><span class="stat-note" id="successNote">未运行</span></div><div class="stat-card"><span class="stat-value" id="blockedValue">0</span><span class="stat-label">阻断次数</span><span class="stat-note">本次运行</span></div></div>
+        <div class="split-grid"><section class="panel"><div class="panel-title"><div><p class="eyebrow">EXIT PROFILE</p><h3>代理出口信息</h3></div><span class="mini-badge" id="exitCountry">未获取</span></div><div class="exit-details" id="exitDetails"><div class="empty-state">点击“检查出口”获取代理 IP、地区、ASN 和 ISP。</div></div></section><section class="panel"><div class="panel-title"><div><p class="eyebrow">POLICY CHECKS</p><h3>安全检查</h3></div><button class="link-button" data-page-link="diagnostics">查看全部 →</button></div><div class="check-list" id="checkList"><div class="check-row muted"><span>○</span><div><strong>尚未开始检查</strong><small>检查结果会显示在这里</small></div></div></div></section></div>
+        <div class="notice">安全盾只能控制本机代理出口和启动条件，不能保证账号不被平台限制。WebRTC、DNS、浏览器指纹等项目需要在受保护浏览器中单独复核。</div>
+      </section>
+      <section id="proxyPage" class="page"><div class="panel wide"><div class="panel-title"><div><p class="eyebrow">NETWORK CONTROL</p><h2>代理设置</h2><p>检测出口使用此代理；通过后启动的托管进程会继承该代理环境。</p></div><span class="mini-badge">LOCAL</span></div><form id="proxyForm" class="form-grid"><label>网络模式<select id="networkMode"><option value="proxy">系统/显式代理</option><option value="tun">TUN 全局接管</option></select><small>TUN 模式下，直连与显式代理出口相同属于正常状态。</small></label><label>代理地址<input id="proxyUrl" type="text" placeholder="http://127.0.0.1:7890"></label><label>允许国家代码<input id="allowedCountries" type="text" placeholder="US, GB, DE, JP, SG"><small>留空表示不限制国家；建议按你的账号合规要求配置。</small></label><label class="toggle-line"><input id="requireProxy" type="checkbox"><span>未配置代理时阻止启动</span></label><label class="toggle-line"><input id="blockIpv6" type="checkbox"><span>检测到 IPv6 出口时阻止启动</span></label><label>持续复核间隔（秒）<input id="monitorInterval" type="number" min="15" step="15"></label><label class="toggle-line"><input id="monitorEnabled" type="checkbox"><span>Claude 运行中持续复核，异常自动停止</span></label><div class="form-actions"><button class="primary" type="submit">保存设置</button><span id="saveMessage"></span></div></form></div></section>
+      <section id="browserPage" class="page"><div class="panel wide"><div class="panel-title"><div><p class="eyebrow">BROWSER PROTECTION</p><h2>保护浏览器</h2><p>这里预留浏览器代理、WebRTC 和 DNS 检查入口。</p></div></div><div class="feature-grid"><div class="feature"><span>◌</span><h3>WebRTC 检查</h3><p>检查浏览器是否暴露非代理地址。</p><button class="secondary" data-action="browser-check">打开检查页</button></div><div class="feature"><span>⌁</span><h3>DNS 检查</h3><p>检查解析路径是否绕过代理出口。</p><button class="secondary" data-action="dns-check">打开检查页</button></div><div class="feature"><span>▣</span><h3>隔离浏览器</h3><p>后续可接入独立浏览器配置和代理锁定。</p><button class="secondary" disabled>即将支持</button></div></div><div class="notice">MVP 版本不会修改 Chrome/Edge 配置；“打开检查页”只打开第三方检测页面，不会自动提交账号信息。</div></div></section>
+      <section id="codePage" class="page"><div class="panel wide"><div class="panel-title"><div><p class="eyebrow">CLAUDE CODE</p><h2>Code 启动控制</h2><p>出口检查通过后，安全盾才会启动配置的命令。</p></div><span class="mini-badge">GATED START</span></div><div class="code-card"><div><span class="terminal-dot"></span><code id="codeCommandLabel">claude</code></div><div class="code-actions"><button class="primary" id="codeCheckButton">先检查出口</button><button class="secondary" id="codeStartButton">启动 Code</button><button class="danger" id="codeStopButton">停止</button></div></div><label class="block-label">Claude Code 启动命令<input id="codeCommand" type="text" placeholder="claude"></label><div class="log-box" id="eventLog">等待操作记录…</div></div></section>
+      <section id="diagnosticsPage" class="page"><div class="panel wide"><div class="panel-title"><div><p class="eyebrow">DIAGNOSTICS</p><h2>检测与诊断</h2><p>所有结果仅保存在本机，不上传代理凭据。</p></div><button class="primary" id="diagnosticButton">立即检测</button></div><div id="diagnosticResults" class="diagnostic-results"><div class="empty-state">尚未执行诊断。</div></div><div class="notice warning">出口地区、ASN 和 IP 是网络事实，不等于 Claude 的完整风控判定。请遵守服务条款，不要用本工具规避平台安全措施。</div></div></section>
+      <section id="maintenancePage" class="page"><div class="panel wide"><div class="panel-title"><div><p class="eyebrow">MAINTENANCE</p><h2>更新与维护</h2><p>当前为可审计的本地 MVP，无自动更新和后台上传。</p></div></div><div class="maintenance-list"><div><strong>版本</strong><span>0.1.0 MVP</span></div><div><strong>数据目录</strong><span>~/.cc-shield/config.json</span></div><div><strong>运行方式</strong><span>127.0.0.1 本地服务</span></div><div><strong>隐私</strong><span>代理凭据仅用于本地检查和启动环境</span></div></div></div></section>
+    </main>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>
