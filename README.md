@@ -27,7 +27,7 @@
 
 ## 源码运行与构建
 
-推荐 Node.js 22 或更新版本，Windows 需要可用的 `curl.exe`。
+推荐 Node.js 22.12 或更新版本，Windows 需要可用的 `curl.exe`。
 
 ```powershell
 npm.cmd ci
@@ -46,6 +46,8 @@ Get-FileHash dist/CC-Shield.exe -Algorithm SHA256
 
 成品为 `dist/CC-Shield.exe`，包含 Node.js 运行时与页面资源，无需用户安装 Node.js。首次构建可能下载打包用运行时，需要网络。源码与锁文件可复建，不承诺不同构建环境下二进制逐字节一致。
 
+Windows 打包会写入 CC Shield 的产品名和版本信息。GitHub Actions 的 [Windows 自动构建](.github/workflows/build.yml) 会检查全新用户启动流程，并提供未签名的 EXE、第三方许可证和校验文件。
+
 可选启动环境变量：`SHIELD_PORT` 改变端口；`SHIELD_DATA_DIR` 指定独立设置目录；`SHIELD_OPEN_BROWSER=0` 禁止自动打开页面。测试请使用独立目录，避免修改日常设置。
 
 ## 检测范围与数据流
@@ -57,11 +59,17 @@ Get-FileHash dist/CC-Shield.exe -Algorithm SHA256
 - 启动的程序须遵循代理环境变量。CC Shield 只能停止自己启动并仍处于托管中的进程，无法控制预先启动、忽略代理设置或自行脱离进程树的程序。
 - 本工具不提供防火墙级断网，不保证平台可用或账号不受限制。复核按设定间隔执行，异常发生到下一次复核之间仍可能有网络请求。
 
+完整隐私说明及卸载步骤见 [Privacy policy](PRIVACY.md)。
+
 ## 开源许可证与程序签名
 
 源码使用 [MIT License](LICENSE)：允许使用、修改、再分发和商业使用，须保留版权与许可证声明；软件按现状提供。依赖与运行时的声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 MIT 是源码使用授权。Windows Authenticode 是独立的发布者代码签名，目前的 EXE **未签名**；SHA-256 校验只能核对文件内容，不能替代发布者证书。若后续需要可信签名，应申请受信任代码签名证书或使用托管签名服务，对最终 EXE 签名、加时间戳后再生成校验值。签名私钥、PFX、口令不得提交到仓库。
+
+## Code signing policy
+
+本项目正在准备申请 SignPath Foundation 免费开源签名，目前尚未获批，也未取得签名证书。维护者角色、隐私说明和构建核验流程见 [Code signing policy](CODE_SIGNING_POLICY.md)。未来只有在项目获批并启用签名后，才使用以下归属声明：Free code signing provided by SignPath.io, certificate by SignPath Foundation。
 
 ## 发布约定
 

@@ -8,6 +8,9 @@ Third-party software retains its own licenses; MIT does not relicense it.
   `notices/NODE-LICENSE.txt`. Upstream: https://github.com/nodejs/node.
 - `@yao-pkg/pkg` 6.26.1 is an MIT-licensed build tool. Its license is reproduced
   in `notices/PKG-LICENSE.txt`. Upstream: https://github.com/yao-pkg/pkg.
+- `rcedit` 5.0.2 is an MIT-licensed build tool used to set Windows product
+  metadata. Its notice is in `notices/RCEDIT-LICENSE.txt`.
+  Upstream: https://github.com/electron/node-rcedit.
 - Build dependencies are pinned in `package-lock.json` and retain the licenses
   in their packages. The build includes application assets and the runtime;
   it does not ship the development `node_modules` directory.

@@ -9,7 +9,7 @@
   "bin": "server.mjs",
   "scripts": {
     "start": "node server.mjs",
-    "build:exe": "pkg . --targets node22-win-x64 --output dist/CC-Shield.exe"
+    "build:exe": "node scripts/build-windows.mjs"
   },
   "pkg": {
     "assets": [
@@ -20,6 +20,8 @@
     ]
   },
   "devDependencies": {
-    "@yao-pkg/pkg": "6.26.1"
+    "@yao-pkg/pkg": "6.26.1",
+    "@yao-pkg/pkg-fetch": "3.6.8",
+    "rcedit": "5.0.2"
   }
 }

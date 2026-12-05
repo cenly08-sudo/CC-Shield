@@ -1,0 +1,75 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked build dependencies
+        run: npm ci
+      - name: Check JavaScript syntax
+        shell: pwsh
+        run: |
+          foreach ($source in @('server.mjs', 'config.mjs', 'egress.mjs', 'public/app.js', 'scripts/build-windows.mjs')) {
+            node --check $source
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Build unsigned EXE
+        run: npm run build:exe
+      - name: Verify packaged startup and metadata
+        shell: pwsh
+        run: |
+          $expected = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $exe = Get-Item dist/CC-Shield.exe
+          if ($exe.VersionInfo.ProductName -ne 'CC Shield' -or $exe.VersionInfo.FileVersion -ne "$expected.0") {
+            throw 'Windows product metadata mismatch'
+          }
+          $env:SHIELD_PORT = '46831'
+          $env:SHIELD_DATA_DIR = Join-Path $env:RUNNER_TEMP 'cc-shield-smoke'
+          $env:SHIELD_OPEN_BROWSER = '0'
+          $env:SHIELD_BACKGROUND = '1'
+          $app = Start-Process -FilePath $exe.FullName -WindowStyle Hidden -PassThru
+          try {
+            $state = $null
+            for ($attempt = 0; $attempt -lt 100; $attempt++) {
+              if ($app.HasExited) { throw 'Packaged application exited before startup' }
+              try { $state = Invoke-RestMethod http://127.0.0.1:46831/api/state -TimeoutSec 2; break } catch { Start-Sleep -Milliseconds 200 }
+            }
+            if (!$state -or $state.version -ne $expected -or !$state.setupRequired -or $state.config.proxyUrl -ne '') {
+              throw 'Packaged startup or fresh-user defaults failed'
+            }
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id }
+          }
+      - name: Stage unsigned release files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory release
+          Copy-Item dist/CC-Shield.exe,LICENSE,THIRD_PARTY_NOTICES.md -Destination release
+          Copy-Item notices/*.txt -Destination release
+          $checksums = Get-ChildItem release -File | Sort-Object Name | ForEach-Object {
+            '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
+          }
+          $checksums | Set-Content release/SHA256SUMS.txt -Encoding utf8NoBOM
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: CC-Shield-windows-unsigned-${{ github.sha }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 14

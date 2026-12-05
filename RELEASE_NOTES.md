@@ -24,4 +24,8 @@ Windows 用户下载 `CC-Shield.exe` 后双击启动。配置仅保存在本机�
 
 当前 EXE 未做 Authenticode 发布者签名。开源许可证与代码签名是两回事；发布附件提供 SHA-256 校验值，但校验值不等于发布者证书。
 
+## Code signing policy
+
+正在准备申请 SignPath Foundation 免费开源签名，尚未获批；本 Release 仍为未签名版本。维护者和签名策略见 [Code signing policy](https://github.com/cenly08-sudo/CC-Shield/blob/main/CODE_SIGNING_POLICY.md)，数据处理说明见 [Privacy policy](https://github.com/cenly08-sudo/CC-Shield/blob/main/PRIVACY.md)。若未来获批并启用，届时签名归属将为：Free code signing provided by SignPath.io, certificate by SignPath Foundation。
+
 本工具只管理从它启动的进程，且依赖目标程序遵循代理环境变量。它不提供操作系统级断网、全浏览器隔离或完整的 IPv6 / DNS / WebRTC 泄露检测。TUN 模式需要用户自行正确配置 VPN。出口检测不保证账号不受平台限制。
