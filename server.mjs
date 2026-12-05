@@ -4,10 +4,13 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { isIP } from 'node:net';
+import { defaultConfig, normalizeConfig, publicConfig, proxyEnvironment } from './config.mjs';
+import { evaluateEgress } from './egress.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(root, 'public');
-const dataDir = path.join(os.homedir(), '.cc-shield');
+const dataDir = path.resolve(process.env.SHIELD_DATA_DIR || path.join(os.homedir(), '.cc-shield'));
 const configPath = path.join(dataDir, 'config.json');
 const port = Number(process.env.SHIELD_PORT || 46721);
 const appUrl = `http://127.0.0.1:${port}`;
@@ -24,21 +27,11 @@ if (isPackaged && process.platform === 'win32' && process.env.SHIELD_BACKGROUND 
   background.unref();
   process.exit(0);
 }
-const defaultConfig = {
-  proxyUrl: process.env.HTTPS_PROXY || process.env.HTTP_PROXY || '',
-  networkMode: 'proxy',
-  requireProxy: true,
-  blockIpv6: true,
-  allowedCountries: ['US', 'GB', 'DE', 'JP', 'SG', 'CA', 'AU', 'NL', 'FR'],
-  claudeCommand: 'claude',
-  claudeCodeCommand: 'claude',
-  monitorEnabled: true,
-  monitorIntervalSeconds: 60
-};
-
 let config = { ...defaultConfig };
 let lastCheck = null;
 let monitorTimer = null;
+let configRevision = 0;
+let checking = null;
 const managed = new Map();
 
 function openApp() {
@@ -53,31 +46,17 @@ function openApp() {
 
 async function loadConfig() {
   try {
-    config = { ...defaultConfig, ...JSON.parse(await fs.readFile(configPath, 'utf8')) };
-  } catch {}
-}
-
-async function saveConfig() {
-  await fs.mkdir(dataDir, { recursive: true });
-  await fs.writeFile(configPath, JSON.stringify(config, null, 2), 'utf8');
-}
-
-function redactedUrl(value) {
-  if (!value) return '';
-  try {
-    const url = new URL(value);
-    if (url.username || url.password) {
-      url.username = '***';
-      url.password = '***';
-    }
-    return url.toString();
-  } catch {
-    return value.replace(/:\/\/[^/@]+@/g, '://***@');
+    const saved = JSON.parse(await fs.readFile(configPath, 'utf8'));
+    config = normalizeConfig(saved);
+    config.setupComplete = saved.setupComplete === true || (saved.setupComplete === undefined && Boolean(config.proxyUrl || saved.networkMode === 'tun'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw new Error('无法读取个人设置，请检查配置文件格式或权限');
   }
 }
 
-function publicConfig() {
-  return { ...config, proxyUrl: redactedUrl(config.proxyUrl) };
+async function saveConfig(value = config) {
+  await fs.mkdir(dataDir, { recursive: true, mode: 0o700 });
+  await fs.writeFile(configPath, JSON.stringify(value, null, 2), { encoding: 'utf8', mode: 0o600 });
 }
 
 function json(res, status, value) {
@@ -94,37 +73,22 @@ function body(req) {
   });
 }
 
-function proxyEnvironment(proxyUrl) {
-  const env = { ...process.env };
-  if (proxyUrl) {
-    env.HTTP_PROXY = proxyUrl;
-    env.HTTPS_PROXY = proxyUrl;
-    env.ALL_PROXY = proxyUrl;
-    env.NO_PROXY = '';
-    env.http_proxy = proxyUrl;
-    env.https_proxy = proxyUrl;
-    env.all_proxy = proxyUrl;
-    env.no_proxy = '';
-  }
-  return env;
-}
-
 function runCurl(target, { proxyUrl = '', direct = false } = {}) {
   return new Promise((resolve, reject) => {
-    const args = ['--silent', '--show-error', '--connect-timeout', '8', '--max-time', '15', '--location', target];
-    if (direct) args.unshift('--noproxy', '*');
+    const args = ['--disable', '--silent', '--show-error', '--connect-timeout', '8', '--max-time', '15', '--proto', '=https', '--proto-redir', '=https', '--location'];
+    if (direct) args.push('--noproxy', '*');
+    args.push(target);
     const child = spawn(process.platform === 'win32' ? 'curl.exe' : 'curl', args, {
       env: proxyEnvironment(direct ? '' : proxyUrl),
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe']
     });
     let stdout = '';
-    let stderr = '';
     child.stdout.on('data', chunk => { stdout += chunk; });
-    child.stderr.on('data', chunk => { stderr += chunk; });
+    child.stderr.resume();
     child.on('error', reject);
     child.on('close', code => {
-      if (code !== 0) reject(new Error(stderr.trim() || `curl exited with ${code}`));
+      if (code !== 0) reject(new Error(`出口查询失败（curl ${code}），请检查代理地址、凭据和网络连接`));
       else resolve(stdout.trim());
     });
   });
@@ -133,7 +97,7 @@ function runCurl(target, { proxyUrl = '', direct = false } = {}) {
 async function lookupExit(proxyUrl, direct = false) {
   const raw = await runCurl('https://ipwho.is/', { proxyUrl, direct });
   const value = JSON.parse(raw);
-  if (value.success === false) throw new Error(value.message || '出口查询失败');
+  if (value.success === false || !isIP(value.ip)) throw new Error('出口服务未返回有效 IP');
   return {
     ip: value.ip || '',
     country: value.country || '',
@@ -146,54 +110,38 @@ async function lookupExit(proxyUrl, direct = false) {
   };
 }
 
-function normalizeCountries(value) {
-  if (!Array.isArray(value)) return defaultConfig.allowedCountries;
-  return value.map(item => String(item).trim().toUpperCase()).filter(item => /^[A-Z]{2}$/.test(item));
+async function checkEgress() {
+  if (!checking) {
+    checking = performCheck().finally(() => { checking = null; });
+  }
+  return checking;
 }
 
-async function checkEgress() {
+async function performCheck() {
   const startedAt = Date.now();
-  const proxyUrl = config.proxyUrl || process.env.HTTPS_PROXY || process.env.HTTP_PROXY || '';
-  const networkMode = config.networkMode === 'tun' ? 'tun' : 'proxy';
-  const checks = [];
+  const revision = configRevision;
+  const settings = { ...config, allowedCountries: [...config.allowedCountries] };
   let proxyExit = null;
   let directExit = null;
   let proxyError = '';
   let directError = '';
 
-  if (!proxyUrl && config.requireProxy && networkMode === 'proxy') {
-    proxyError = '未配置代理出口';
-  } else {
-    try { proxyExit = await lookupExit(proxyUrl, networkMode === 'tun' && !proxyUrl); } catch (error) { proxyError = error.message; }
+  if (settings.setupComplete) {
+    await Promise.all([
+      (async () => {
+        if (!settings.proxyUrl) return;
+        try { proxyExit = await lookupExit(settings.proxyUrl); } catch (error) { proxyError = error.message; }
+      })(),
+      (async () => {
+        try { directExit = await lookupExit('', true); } catch (error) { directError = error.message; }
+      })()
+    ]);
   }
-  try { directExit = await lookupExit('', true); } catch (error) { directError = error.message; }
-
-  const effectiveExit = proxyExit || directExit;
-  if (config.requireProxy) checks.push({ key: 'proxy', label: networkMode === 'tun' ? 'TUN 出口可达' : '代理出口可达', ok: Boolean(effectiveExit), detail: proxyError || (networkMode === 'tun' ? '已通过 TUN 查询出口' : '已通过代理查询出口') });
-  const allowed = !effectiveExit || config.allowedCountries.length === 0 || config.allowedCountries.includes(effectiveExit.countryCode);
-  checks.push({ key: 'country', label: '地区规则', ok: allowed, detail: effectiveExit ? `${effectiveExit.country} (${effectiveExit.countryCode})` : '等待出口信息' });
-  const ipv6Blocked = Boolean(effectiveExit && effectiveExit.ip.includes(':'));
-  checks.push({ key: 'ipv6', label: 'IPv6 泄露', ok: !config.blockIpv6 || !ipv6Blocked, detail: ipv6Blocked ? '检测到 IPv6 出口' : '未检测到 IPv6 出口' });
-  const sameIp = Boolean(proxyExit?.ip && directExit?.ip && proxyExit.ip === directExit.ip);
-  const leak = networkMode === 'proxy' && Boolean(proxyUrl && sameIp);
-  const routeOk = networkMode === 'tun' ? Boolean(directExit && (!proxyExit || sameIp)) : !leak && Boolean(proxyExit || !config.requireProxy);
-  const routeDetail = networkMode === 'tun'
-    ? directError ? 'TUN 出口对比不可用' : proxyExit && sameIp ? 'TUN 与显式代理出口一致' : proxyExit ? 'TUN 与显式代理出口不一致' : 'TUN 出口已接管直连流量'
-    : leak ? '代理与直连出口相同' : directError ? '直连对比不可用' : '代理出口与直连出口不同';
-  checks.push({ key: 'leak', label: networkMode === 'tun' ? 'TUN 路由一致性' : '直连对比', ok: routeOk, detail: routeDetail });
-
-  const ok = checks.every(item => item.ok);
+  if (revision !== configRevision) throw new Error('设置已更改，请重新检测');
   lastCheck = {
-    ok,
+    ...evaluateEgress(settings, { proxyExit, directExit, proxyError, directError }),
     checkedAt: new Date().toISOString(),
-    durationMs: Date.now() - startedAt,
-    networkMode,
-    proxyConfigured: Boolean(proxyUrl) || networkMode === 'tun',
-    proxy: proxyExit,
-    direct: directExit,
-    checks,
-    limitations: ['本检查不能证明 Claude 平台一定不会限制账号', 'WebRTC 和浏览器 DNS 泄露需在受保护浏览器中复核'],
-    errors: [proxyError, directError].filter(Boolean)
+    durationMs: Date.now() - startedAt
   };
   return lastCheck;
 }
@@ -206,7 +154,7 @@ function startMonitor() {
     try {
       const result = await checkEgress();
       if (!result.ok) await stopManaged('egress-failed');
-    } catch {}
+    } catch { await stopManaged('check-failed'); }
   }, Math.max(15, Number(config.monitorIntervalSeconds) || 60) * 1000);
 }
 
@@ -240,25 +188,29 @@ async function stopManaged(reason = 'manual') {
 
 async function api(req, res, pathname) {
   if (pathname === '/api/state' && req.method === 'GET') {
-    return json(res, 200, { config: publicConfig(), lastCheck, managed: [...managed].map(([kind, child]) => ({ kind, pid: child.pid })) });
+    return json(res, 200, { version: '0.2.0', license: 'MIT', setupRequired: !config.setupComplete, config: publicConfig(config), lastCheck, managed: [...managed].map(([kind, child]) => ({ kind, pid: child.pid })) });
   }
   if (pathname === '/api/config' && req.method === 'POST') {
     const input = await body(req);
-    config = {
-      ...config,
-      ...input,
-      allowedCountries: normalizeCountries(input.allowedCountries ?? config.allowedCountries),
-      monitorIntervalSeconds: Math.max(15, Number(input.monitorIntervalSeconds ?? config.monitorIntervalSeconds) || 60)
-    };
-    await saveConfig();
+    let next;
+    try {
+      next = normalizeConfig(input, config);
+      if (next.networkMode === 'proxy' && next.requireProxy && !next.proxyUrl) throw new Error('请填写你自己的代理地址，或选择 TUN 全局接管模式');
+    } catch (error) { return json(res, 400, { error: error.message }); }
+    next.setupComplete = true;
+    await saveConfig(next);
+    config = next;
+    configRevision += 1;
+    lastCheck = null;
+    await stopManaged('config-changed');
     startMonitor();
-    return json(res, 200, { config: publicConfig() });
+    return json(res, 200, { config: publicConfig(config), setupRequired: false });
   }
   if (pathname === '/api/check' && req.method === 'POST') return json(res, 200, await checkEgress());
   if (pathname === '/api/start' && req.method === 'POST') {
     const input = await body(req);
     const kind = input.kind === 'claudeCode' ? 'claudeCode' : 'claude';
-    const result = lastCheck?.checkedAt && Date.now() - Date.parse(lastCheck.checkedAt) < 120000 ? lastCheck : await checkEgress();
+    const result = await checkEgress();
     if (!result.ok) return json(res, 412, { error: '出口检查未通过，已阻止启动', check: result });
     if (managed.has(kind)) return json(res, 200, { alreadyRunning: true, kind, pid: managed.get(kind).pid });
     return json(res, 200, { started: true, process: startManaged(kind) });
@@ -270,7 +222,7 @@ async function api(req, res, pathname) {
 async function staticFile(res, pathname) {
   const relative = pathname === '/' ? '/index.html' : pathname;
   const file = path.normalize(path.join(publicDir, relative));
-  if (!file.startsWith(publicDir)) return json(res, 403, { error: 'forbidden' });
+  if (!file.startsWith(publicDir + path.sep)) return json(res, 403, { error: 'forbidden' });
   try {
     const content = await fs.readFile(file);
     const type = file.endsWith('.html') ? 'text/html; charset=utf-8' : file.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8';
@@ -284,6 +236,15 @@ await saveConfig();
 startMonitor();
 const server = http.createServer(async (req, res) => {
   try {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    if (req.headers.host !== `127.0.0.1:${port}` || (req.headers.origin && req.headers.origin !== appUrl) || req.headers['sec-fetch-site'] === 'cross-site') {
+      return json(res, 403, { error: '只允许从 CC Shield 本机页面访问' });
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD' && (req.headers['x-cc-shield'] !== '1' || req.headers['content-type']?.split(';')[0].trim() !== 'application/json')) {
+      return json(res, 403, { error: '请使用 CC Shield 页面提交设置' });
+    }
     const url = new URL(req.url, `http://${req.headers.host || '127.0.0.1'}`);
     if (url.pathname.startsWith('/api/')) await api(req, res, url.pathname);
     else await staticFile(res, url.pathname);

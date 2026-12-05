@@ -1,0 +1,12 @@
+{
+  "proxyUrl": "",
+  "networkMode": "proxy",
+  "requireProxy": true,
+  "blockIpv6": true,
+  "allowedCountries": [],
+  "claudeCommand": "claude",
+  "claudeCodeCommand": "claude",
+  "monitorEnabled": true,
+  "monitorIntervalSeconds": 60,
+  "setupComplete": false
+}

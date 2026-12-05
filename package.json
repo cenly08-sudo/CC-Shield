@@ -1,6 +1,9 @@
 {
   "name": "cc-shield",
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "description": "Local proxy egress checks and managed launch controls for Claude tools",
+  "license": "MIT",
+  "repository": "github:cenly08-sudo/CC-Shield",
   "private": true,
   "type": "module",
   "bin": "server.mjs",
@@ -10,7 +13,10 @@
   },
   "pkg": {
     "assets": [
-      "public/**/*"
+      "public/**/*",
+      "LICENSE",
+      "THIRD_PARTY_NOTICES.md",
+      "notices/**/*"
     ]
   },
   "devDependencies": {

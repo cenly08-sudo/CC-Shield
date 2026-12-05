@@ -12,3 +12,14 @@ config.local.json
 .idea/
 .DS_Store
 Thumbs.db
+outputs/
+coverage/
+.cache/
+*.pem
+*.key
+*.pfx
+*.p12
+*.crt
+*.cer
+*.exe
+!config.example.json
